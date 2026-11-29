@@ -74,14 +74,8 @@ export interface ConfigDanfe {
   imprimirHomologacao: boolean;
 }
 
+/** Texto do e-mail da NF-e; o servidor SMTP é o da empresa, no BM-Master (sys_empresas_smtp) */
 export interface ConfigEmail {
-  host: string;
-  porta: string;
-  usuario: string;
-  senha: string;
-  remetente: string;
-  ssl: boolean;
-  tls: boolean;
   assunto: string;
   mensagem: string;
 }
@@ -149,13 +143,6 @@ export const CONFIG_PADRAO: ConfigNFe = {
     imprimirHomologacao: true,
   },
   email: {
-    host: '',
-    porta: '587',
-    usuario: '',
-    senha: '',
-    remetente: '',
-    ssl: false,
-    tls: true,
     assunto: 'NF-e {numero} - {razaoSocial}',
     mensagem:
       'Segue em anexo o XML e o DANFE da NF-e nº {numero}, emitida em {dataEmissao}.\n\nChave de acesso: {chave}',
@@ -195,12 +182,13 @@ export async function gravarConfig(empresaId: number, config: Partial<ConfigNFe>
   return novo;
 }
 
-/** A senha do proxy e do SMTP não voltam para a tela */
+/** A senha do proxy não volta para a tela */
 export function semSegredos(config: ConfigNFe): ConfigNFe {
   return {
     ...config,
     webservice: { ...config.webservice, proxySenha: config.webservice.proxySenha ? '••••••' : '' },
-    email: { ...config.email, senha: config.email.senha ? '••••••' : '' },
+    // Só o texto: o SMTP antigo (host, senha...) que ficou no JSON não volta para a tela
+    email: { assunto: config.email.assunto, mensagem: config.email.mensagem },
   };
 }
 
@@ -209,9 +197,6 @@ export function preservarSegredos(novo: any, atual: ConfigNFe): any {
   const mascara = /^•+$/;
   if (novo?.webservice && mascara.test(novo.webservice.proxySenha || '')) {
     novo.webservice.proxySenha = atual.webservice.proxySenha;
-  }
-  if (novo?.email && mascara.test(novo.email.senha || '')) {
-    novo.email.senha = atual.email.senha;
   }
   return novo;
 }

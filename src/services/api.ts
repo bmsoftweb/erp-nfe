@@ -143,8 +143,6 @@ export const enviarPorEmail = (dados: {
   chave: string; para: string; assunto?: string; mensagem?: string; anexarPdf?: boolean;
 }) => post<{ success: boolean }>('/email', dados);
 
-export const testarSmtp = () => post<{ success: boolean }>('/email/testar');
-
 /** Abre o DANFE numa nova aba; o PDF vem do servidor, não do navegador */
 export async function abrirDanfe(chave: string) {
   const resposta = await fetch('/api/danfe', {

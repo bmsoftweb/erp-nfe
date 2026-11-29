@@ -64,17 +64,6 @@ export const ConfiguracoesView: React.FC<{
     }
   };
 
-  const testarEmail = async () => {
-    setErro(null);
-    try {
-      await api.gravarConfig(config!);
-      await api.testarSmtp();
-      setAviso('Conexão com o servidor de e-mail confirmada.');
-    } catch (err: any) {
-      setErro(err.message);
-    }
-  };
-
   if (!config || !emitente) {
     return <div className="py-16 text-center text-xs text-stone-500">Carregando as configurações…</div>;
   }
@@ -575,49 +564,9 @@ export const ConfiguracoesView: React.FC<{
       {aba === 'email' && (
         <Secao
           titulo="Email"
-          descricao="Servidor SMTP usado para mandar o XML e o DANFE ao destinatário"
-          acoes={<Botao onClick={testarEmail}>Testar conexão</Botao>}
+          descricao="Texto do e-mail que leva o XML e o DANFE. O servidor SMTP é o da empresa, gravado no BM-Master (Grupos › Empresas › Configurações › E-mail)"
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <Texto
-              rotulo="Servidor SMTP"
-              value={config.email.host}
-              onChange={(e) => alterar('email', 'host', e.target.value)}
-              className="lg:col-span-5"
-            />
-            <Texto
-              rotulo="Porta"
-              inputMode="numeric"
-              value={config.email.porta}
-              onChange={(e) => alterar('email', 'porta', e.target.value.replace(/\D/g, ''))}
-              className="lg:col-span-2"
-            />
-            <Texto
-              rotulo="Remetente"
-              type="email"
-              value={config.email.remetente}
-              onChange={(e) => alterar('email', 'remetente', e.target.value)}
-              className="lg:col-span-5"
-            />
-            <Texto
-              rotulo="Usuário"
-              value={config.email.usuario}
-              onChange={(e) => alterar('email', 'usuario', e.target.value)}
-              className="lg:col-span-6"
-            />
-            <Texto
-              rotulo="Senha"
-              type="password"
-              value={config.email.senha}
-              onChange={(e) => alterar('email', 'senha', e.target.value)}
-              className="lg:col-span-6"
-            />
-
-            <div className="lg:col-span-12 flex flex-wrap gap-6 py-1">
-              <Toggle checked={config.email.ssl} onChange={(v) => alterar('email', 'ssl', v)} label="Conexão SSL (porta 465)" />
-              <Toggle checked={config.email.tls} onChange={(v) => alterar('email', 'tls', v)} label="Exigir STARTTLS" />
-            </div>
-
             <Texto
               rotulo="Assunto"
               value={config.email.assunto}

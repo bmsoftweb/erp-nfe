@@ -79,14 +79,8 @@ export interface ConfigNFe {
     tipoDanfce: number;
     imprimirHomologacao: boolean;
   };
+  /** O servidor SMTP é o da empresa, no BM-Master */
   email: {
-    host: string;
-    porta: string;
-    usuario: string;
-    senha: string;
-    remetente: string;
-    ssl: boolean;
-    tls: boolean;
     assunto: string;
     mensagem: string;
   };
@@ -198,4 +192,6 @@ export interface Painel {
   ambiente: number;
   uf: string;
   modelo: string;
+  /** UF do PAF-NFC-e da filial (null = não usa PAF) */
+  pafUf: string | null;
 }

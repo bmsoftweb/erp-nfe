@@ -143,8 +143,15 @@ export default function App() {
     return <div className="h-screen flex items-center justify-center text-sm text-stone-500 bg-stone-100/70 dark:bg-stone-950">Entrando…</div>;
   }
 
+  // Consultas, eventos e DANFE do PAF-NFC-e sem o Menu Fiscal (Requisito VI, § 1º, II): some só na filial que não usa PAF
+  const avisoMenuFiscal = painel?.pafUf === null ? null : (
+    <p className="fixed bottom-1 right-2 z-[999] text-[10px] font-black tracking-widest text-stone-400 pointer-events-none">MENU FISCAL INACESSÍVEL NESTA TELA</p>
+  );
+
   if (!usuario || !emitente) {
     return (
+      <>
+      {avisoMenuFiscal}
       <LoginView
         tema={tema}
         onAlternarTema={alternarTema}
@@ -158,6 +165,7 @@ export default function App() {
           setAbaAtiva('painel');
         }}
       />
+      </>
     );
   }
 
@@ -172,6 +180,7 @@ export default function App() {
   return (
     <div className="h-screen overflow-hidden bg-stone-100/70 dark:bg-stone-950 text-stone-900 dark:text-stone-100
       flex font-sans antialiased selection:bg-blue-600 selection:text-white">
+      {avisoMenuFiscal}
       <Sidebar
         abaAtiva={abaAtiva}
         onTrocarAba={setAbaAtiva}

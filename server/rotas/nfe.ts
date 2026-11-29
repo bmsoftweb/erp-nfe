@@ -10,7 +10,7 @@ import { carregarCertificado, montarContexto, carregarEmitente } from '../nfe/co
 import { assinar, conferirAssinatura } from '../nfe/assinatura.js';
 import { gerarNFe } from '../nfe/gerarNFe.js';
 import { OpcoesDanfe, gerarDanfe } from '../nfe/danfe.js';
-import { enviarEmail, testarSmtp } from '../nfe/email.js';
+import { enviarEmail } from '../nfe/email.js';
 import { TIPOS_EVENTO } from '../nfe/eventos.js';
 import { UFS } from '../nfe/servicos.js';
 import { chaveValida } from '../nfe/chave.js';
@@ -638,7 +638,7 @@ export function criarRotasNFe(): Router {
     }
 
     const emitente = await carregarEmitente(empresaId);
-    const envio = await enviarEmail(config.email, {
+    const envio = await enviarEmail(empresaId, config.email, {
       para, assunto, mensagem, anexos,
       variaveis: {
         numero: String(d.numero),
@@ -650,12 +650,6 @@ export function criarRotasNFe(): Router {
     });
 
     res.json({ success: true, ...envio });
-  }));
-
-  r.post('/email/testar', rota(async (req, res) => {
-    const config = await lerConfig(empresaDaRequisicao(req));
-    await testarSmtp(config.email);
-    res.json({ success: true });
   }));
 
   // =========================================================================

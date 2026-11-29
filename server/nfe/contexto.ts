@@ -43,19 +43,40 @@ export interface Contexto {
   certificado: CertificadoCarregado;
   modelo: ModeloDFe;
   /** PAF-NFC-e de SC (Ato DIAT 54/2026): todo DF-e do emitente de SC sai identificado com ele, inclusive o da tela do BMNFe */
-  paf?: { nome: string; versao: string } | null;
+  paf?: { nome: string; versao: string; /** estado do PAF: as regras específicas de cada um testam ele */ uf: string } | null;
 }
 
 /** Nome do PAF-NFC-e único do ERP (o mesmo PAF.nome do erp-pdv e do erp-vendas) */
 const NOME_PAF = 'BM-PDV';
 
+/** Estados cujo PAF-NFC-e o sistema atende (o mesmo PAF_UFS do erp-master): cada estado tem os seus requisitos */
+const PAF_UFS = ['SC'];
+
 /**
- * PAF-NFC-e do emitente de SC: o Anexo 11 do RICMS/SC (arts. 94, § 8º, e 95-B) quer NF-e e NFC-e do varejo
- * saindo só pelo PAF, então a nota digitada na tela também leva o verProc e o obsFisco "PAF" (Requisito IV, § 4º).
- * A versão vem da sys_paf (extras/2026-11-23_sys_paf_versao.sql do erp-pdv); sem a tabela, fica sem PAF.
+ * UF do PAF-NFC-e que a filial do emitente segue (sys_empresas.paf_uf, pelo CNPJ; null = não usa PAF).
+ * Antes do script extras/2026-11-29_sys_empresas_paf_uf.sql do erp-pdv vale a regra antiga: emitente de SC usa o PAF.
+ */
+export async function pafUfDo(emitente: Emitente): Promise<string | null> {
+  const [[e]] = await pool
+    .query<any[]>('SELECT paf_uf FROM sys_empresas WHERE cnpj = ? COLLATE utf8mb4_unicode_ci ORDER BY ativo DESC, id LIMIT 1', [emitente.cnpj])
+    .catch((err) => {
+      if (err?.code === 'ER_BAD_FIELD_ERROR') return [[{ paf_uf: String(emitente.uf).toUpperCase() === 'SC' ? 'SC' : null }]] as any;
+      throw err;
+    });
+  return e?.paf_uf ? String(e.paf_uf).toUpperCase() : null;
+}
+
+/**
+ * PAF-NFC-e da filial (sys_empresas.paf_uf). No de SC, o Anexo 11 do RICMS/SC (arts. 94, § 8º, e 95-B) quer NF-e e
+ * NFC-e do varejo saindo só pelo PAF, então a nota digitada na tela também leva o verProc e o obsFisco "PAF"
+ * (Requisito IV, § 4º). A versão vem da sys_paf (extras/2026-11-23_sys_paf_versao.sql do erp-pdv); sem a tabela,
+ * fica sem PAF.
  */
 async function pafDo(emitente: Emitente) {
-  if (String(emitente.uf).toUpperCase() !== 'SC') return null;
+  const uf = await pafUfDo(emitente);
+  if (!uf) return null;
+  // Estado sem as regras no sistema (gravado direto no banco): recusa, para não emitir como se não usasse PAF
+  if (!PAF_UFS.includes(uf)) throw new Error(`A filial está marcada para o PAF-NFC-e de ${uf}, que o sistema ainda não atende. Ajuste no Master (Empresas).`);
   // Só a falta da tabela é "sem PAF"; outro erro do banco não pode desligar as proteções do PAF
   let semTabela = false;
   const [[p]] = await pool.query<any[]>('SELECT versao FROM sys_paf WHERE id = 1').catch((e) => {
@@ -65,7 +86,7 @@ async function pafDo(emitente: Emitente) {
   if (semTabela) return null;
   // Tabela criada sem a linha (ou sem versão): erro, para o PAF não ser desligado em silêncio
   if (!String(p?.versao ?? '').trim()) throw new Error('PAF-NFC-e: a tabela sys_paf existe, mas sem a versão (linha id = 1). Grave a versão do PAF antes de emitir.');
-  return { nome: NOME_PAF, versao: String(p.versao).trim() };
+  return { nome: NOME_PAF, versao: String(p.versao).trim(), uf };
 }
 
 /** Cache pela data de atualização: um certificado novo gravado no BM-Master vale na próxima operação */

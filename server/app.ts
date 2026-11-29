@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs';
 import { pool, checkDbHealth, CONFIG_FALTANDO, MENSAGEM_CONFIG_FALTANDO } from './db.js';
 import { criarRotasNFe } from './rotas/nfe.js';
 import { criarRotasEmitir, transmitirContingenciaDeTodas } from './rotas/emitir.js';
-import { carregarCertificado } from './nfe/contexto.js';
+import { carregarCertificado, carregarEmitente, pafUfDo } from './nfe/contexto.js';
 import { lerConfig } from './config.js';
 import { criarToken, exigirSessao } from './auth.js';
 
@@ -222,6 +222,8 @@ export function createApp() {
         ambiente: config.webservice.ambiente,
         uf: config.webservice.uf,
         modelo: config.geral.modeloDF,
+        // UF do PAF-NFC-e da filial (null = não usa): a tela esconde o aviso do Menu Fiscal quando não usa
+        pafUf: await pafUfDo(await carregarEmitente(empresaId)),
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
