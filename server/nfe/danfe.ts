@@ -976,7 +976,7 @@ function quebrar(s: string, colunas: number): string[] {
 
 /**
  * DANFE NFC-e com as letras da própria impressora: fonte B (64 colunas na bobina de 80 mm, 42 na de 58) e fonte A
- * em negrito nos destaques (nome, título, chave e valor a pagar), QR-Code pelo comando da impressora (GS ( k).
+ * em negrito nos destaques que cabem numa linha dela (nome, valor total; os mais longos ficam na B em negrito), QR-Code pelo comando da impressora (GS ( k).
  * Sem o corte: o agente acrescenta. `largura` = pontos por linha (576 na de 80 mm, 384 na de 58).
  */
 export function gerarDanfeEscpos(xml: string, opcoes: OpcoesDanfe = {}, largura = 576): Buffer {
@@ -1004,8 +1004,10 @@ export function gerarDanfeEscpos(xml: string, opcoes: OpcoesDanfe = {}, largura 
 
   for (const bl of conteudoBobina(inf, chave, xml, opcoes)) {
     if (bl.t === 'texto') {
-      const colunas = bl.negrito ? colunasA : colunasB;
-      fonte(!!bl.negrito, !!bl.negrito);
+      // Destaque que não cabe numa linha da fonte A (título, homologação, chave) vai na B em negrito, sem quebrar
+      const grande = !!bl.negrito && bl.s.length <= colunasA;
+      const colunas = grande ? colunasA : colunasB;
+      fonte(grande, !!bl.negrito);
       alinhar(!!bl.centro);
       for (const l of quebrar(bl.s, colunas)) escrever(l);
       alinhar(false);
