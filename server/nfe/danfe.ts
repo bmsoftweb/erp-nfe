@@ -753,10 +753,11 @@ async function danfceBobina(inf: any, chave: string, xml: string, opcoes: Opcoes
   const qr = valorTag(xml, 'qrCode');
   // Sem QR-Code o cupom ainda sai, só perde a consulta pelo celular
   const imagem = qr ? await qrcode(qr).catch(() => null) : null;
+  const blocos = conteudoBobina(inf, chave, xml, opcoes);
 
   // A bobina tem a altura do conteúdo: a 1ª passada só mede, a 2ª desenha na página do tamanho certo
   const rascunho = new PDFDocument({ size: [largura, 3000 * MM], margin: margem });
-  const fim = desenharBobina(rascunho, inf, chave, xml, opcoes, imagem);
+  const fim = desenharBobina(rascunho, blocos, imagem);
   rascunho.end();
 
   const pdf = new PDFDocument({
@@ -767,39 +768,26 @@ async function danfceBobina(inf: any, chave: string, xml: string, opcoes: Opcoes
   const pedacos: Buffer[] = [];
   pdf.on('data', (d) => pedacos.push(d));
   const pronto = new Promise<Buffer>((resolve) => pdf.on('end', () => resolve(Buffer.concat(pedacos))));
-  desenharBobina(pdf, inf, chave, xml, opcoes, imagem);
+  desenharBobina(pdf, blocos, imagem);
   pdf.end();
   return pronto;
 }
 
-/** Desenha o cupom e devolve onde ele termina */
-function desenharBobina(pdf: PDFKit.PDFDocument, inf: any, chave: string, xml: string, opcoes: OpcoesDanfe, imagem: Buffer | null): number {
-  const esq = pdf.page.margins.left;
-  const w = pdf.page.width - esq - pdf.page.margins.right;
-  const colunas = Math.floor(w / (TAMANHO_BOBINA * 0.6 * ESCALA_BOBINA));
-  let y = pdf.page.margins.top;
+/**
+ * Conteúdo do DANFE NFC-e, o mesmo no PDF e na impressora térmica (ESC/POS): cada um só desenha.
+ * `linha` é uma linha só, com o texto da direita alinhado à direita; `qr` traz consumidor, número e protocolo.
+ */
+type BlocoBobina =
+  | { t: 'texto'; s: string; negrito?: boolean; centro?: boolean; alerta?: boolean }
+  | { t: 'linha'; esq: string; dir: string; negrito?: boolean }
+  | { t: 'tracos' }
+  | { t: 'qr'; qr: string; aoLado: [string, boolean?][] };
 
-  const fonte = (negrito = false, cor = '#000') => pdf.font(negrito ? 'Courier-Bold' : 'Courier').fontSize(TAMANHO_BOBINA).fillColor(cor);
-  /** Escreve com a letra estreita: a largura é a da área ocupada no papel */
-  const escrever = (s: string, x: number, topo: number, largura: number, o: PDFKit.Mixins.TextOptions = {}) => {
-    pdf.save().scale(ESCALA_BOBINA, 1, { origin: [x, topo] });
-    pdf.text(s, x, topo, { ...o, width: largura / ESCALA_BOBINA });
-    pdf.restore();
-  };
-  /** Texto na largura toda, quebrando linha */
-  const texto = (s: string, o: { negrito?: boolean; centro?: boolean; cor?: string } = {}) => {
-    fonte(o.negrito, o.cor);
-    escrever(s, esq, y, w, { align: o.centro ? 'center' : 'left' });
-    y = pdf.y;
-  };
-  /** Uma linha só: texto à esquerda (cortado no que sobra) e texto à direita */
-  const linha = (esquerda: string, direita = '', negrito = false) => {
-    const resto = colunas - direita.length - (direita ? 1 : 0);
-    fonte(negrito);
-    escrever(esquerda.slice(0, resto).padEnd(resto + (direita ? 1 : 0)) + direita, esq, y, w, { lineBreak: false });
-    y += pdf.currentLineHeight(true);
-  };
-  const tracos = () => linha('-'.repeat(colunas));
+function conteudoBobina(inf: any, chave: string, xml: string, opcoes: OpcoesDanfe): BlocoBobina[] {
+  const blocos: BlocoBobina[] = [];
+  const texto = (s: string, o: { negrito?: boolean; centro?: boolean; alerta?: boolean } = {}) => blocos.push({ t: 'texto', s, ...o });
+  const linha = (esq: string, dir = '', negrito = false) => blocos.push({ t: 'linha', esq, dir, negrito });
+  const tracos = () => blocos.push({ t: 'tracos' });
 
   const emit = inf.emit || {};
   const ender = emit.enderEmit || {};
@@ -815,7 +803,7 @@ function desenharBobina(pdf: PDFKit.PDFDocument, inf: any, chave: string, xml: s
   texto(`${ender.xMun || ''}/${ender.UF || ''}${ender.fone ? `  Fone: ${telefone(ender.fone)}` : ''}`, { centro: true });
   tracos();
   texto('DOCUMENTO AUXILIAR DA NOTA FISCAL DE CONSUMIDOR ELETRÔNICA', { negrito: true, centro: true });
-  if (opcoes.homologacao) texto('EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL', { negrito: true, centro: true, cor: '#d92d20' });
+  if (opcoes.homologacao) texto('EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL', { negrito: true, centro: true, alerta: true });
   if (String(ide.tpEmis) === '9') {
     texto('EMITIDA EM CONTINGÊNCIA', { negrito: true, centro: true });
     // Data e hora (com segundos) da entrada em contingência impressas (RICMS/SC Anexo 11, art. 104, § 3º, "b")
@@ -857,29 +845,22 @@ function desenharBobina(pdf: PDFKit.PDFDocument, inf: any, chave: string, xml: s
   texto(chaveFormatada(chave), { negrito: true, centro: true });
   tracos();
 
-  // ---- QR-Code à esquerda; consumidor, número e protocolo à direita ----
-  const lado = 28 * MM;
-  const topo = y + 2;
-  if (imagem) pdf.image(imagem, esq, topo, { width: lado });
+  // ---- Consumidor, número e protocolo, com o QR-Code ----
   const dest = inf.dest;
   const docDest = dest?.CPF ? `CPF: ${documento(dest.CPF)}` : dest?.CNPJ ? `CNPJ: ${documento(dest.CNPJ)}` : dest?.idEstrangeiro ? `ID: ${dest.idEstrangeiro}` : '';
-  const aoLado: [string, boolean?][] = [
-    [docDest ? `CONSUMIDOR ${docDest}` : 'CONSUMIDOR NÃO IDENTIFICADO', true],
-    ...(dest?.xNome ? [[String(dest.xNome)] as [string]] : []),
-    [`Número: ${String(ide.nNF || '').padStart(6, '0')}  Série: ${String(ide.serie || '').padStart(3, '0')}`],
-    [`Emissão: ${paraBR(ide.dhEmi)}`],
-    ...(protocolo
-      ? ([['Protocolo de autorização:'], [protocolo], [`Data de autorização: ${paraBR(valorTag(xml, 'dhRecbto'))}`]] as [string][])
-      : ([[String(ide.tpEmis) === '9' ? 'Pendente de autorização' : 'NÃO AUTORIZADA', true]] as [string, boolean][])),
-  ];
-  const xDir = esq + (imagem ? lado + 2 * MM : 0);
-  let yDir = topo;
-  for (const [s, negrito] of aoLado) {
-    fonte(negrito);
-    escrever(s, xDir, yDir, esq + w - xDir);
-    yDir = pdf.y;
-  }
-  y = Math.max(imagem ? topo + lado : topo, yDir) + 2;
+  blocos.push({
+    t: 'qr',
+    qr: valorTag(xml, 'qrCode'),
+    aoLado: [
+      [docDest ? `CONSUMIDOR ${docDest}` : 'CONSUMIDOR NÃO IDENTIFICADO', true],
+      ...(dest?.xNome ? [[String(dest.xNome)] as [string]] : []),
+      [`Número: ${String(ide.nNF || '').padStart(6, '0')}  Série: ${String(ide.serie || '').padStart(3, '0')}`],
+      [`Emissão: ${paraBR(ide.dhEmi)}`],
+      ...(protocolo
+        ? ([['Protocolo de autorização:'], [protocolo], [`Data de autorização: ${paraBR(valorTag(xml, 'dhRecbto'))}`]] as [string][])
+        : ([[String(ide.tpEmis) === '9' ? 'Pendente de autorização' : 'NÃO AUTORIZADA', true]] as [string, boolean][])),
+    ],
+  });
   tracos();
 
   // ---- Tributos (Lei 12.741/2012 e reforma tributária) e mensagens do contribuinte ----
@@ -902,6 +883,158 @@ function desenharBobina(pdf: PDFKit.PDFDocument, inf: any, chave: string, xml: s
     linha(`Operador: ${r.operador ?? ''}`, `Emp.: ${tres(r.empresa)} PDV: ${tres(r.caixa)}`);
     if (r.versao) linha('', r.versao);
   }
+  return blocos;
+}
 
+/** Desenha o cupom no PDF e devolve onde ele termina */
+function desenharBobina(pdf: PDFKit.PDFDocument, blocos: BlocoBobina[], imagem: Buffer | null): number {
+  const esq = pdf.page.margins.left;
+  const w = pdf.page.width - esq - pdf.page.margins.right;
+  const colunas = Math.floor(w / (TAMANHO_BOBINA * 0.6 * ESCALA_BOBINA));
+  let y = pdf.page.margins.top;
+
+  const fonte = (negrito = false, cor = '#000') => pdf.font(negrito ? 'Courier-Bold' : 'Courier').fontSize(TAMANHO_BOBINA).fillColor(cor);
+  /** Escreve com a letra estreita: a largura é a da área ocupada no papel */
+  const escrever = (s: string, x: number, topo: number, largura: number, o: PDFKit.Mixins.TextOptions = {}) => {
+    pdf.save().scale(ESCALA_BOBINA, 1, { origin: [x, topo] });
+    pdf.text(s, x, topo, { ...o, width: largura / ESCALA_BOBINA });
+    pdf.restore();
+  };
+  /** Uma linha só: texto à esquerda (cortado no que sobra) e texto à direita */
+  const linha = (esquerda: string, direita = '', negrito = false) => {
+    const resto = colunas - direita.length - (direita ? 1 : 0);
+    fonte(negrito);
+    escrever(esquerda.slice(0, resto).padEnd(resto + (direita ? 1 : 0)) + direita, esq, y, w, { lineBreak: false });
+    y += pdf.currentLineHeight(true);
+  };
+
+  for (const b of blocos) {
+    if (b.t === 'texto') {
+      // Texto na largura toda, quebrando linha
+      fonte(b.negrito, b.alerta ? '#d92d20' : '#000');
+      escrever(b.s, esq, y, w, { align: b.centro ? 'center' : 'left' });
+      y = pdf.y;
+    } else if (b.t === 'linha') linha(b.esq, b.dir, b.negrito);
+    else if (b.t === 'tracos') linha('-'.repeat(colunas));
+    else {
+      // QR-Code à esquerda; consumidor, número e protocolo à direita
+      const lado = 28 * MM;
+      const topo = y + 2;
+      if (imagem) pdf.image(imagem, esq, topo, { width: lado });
+      const xDir = esq + (imagem ? lado + 2 * MM : 0);
+      let yDir = topo;
+      for (const [s, negrito] of b.aoLado) {
+        fonte(negrito);
+        escrever(s, xDir, yDir, esq + w - xDir);
+        yDir = pdf.y;
+      }
+      y = Math.max(imagem ? topo + lado : topo, yDir) + 2;
+    }
+  }
   return y;
+}
+
+// ---------------------------------------------------------------------------
+// DANFE NFC-e em comandos ESC/POS (impressora térmica pelo agente do PDV)
+// ---------------------------------------------------------------------------
+
+/** Página de código 860 (português), ligada com ESC t 3; códigos conferidos no Encoding(860) do .NET */
+const CP860: Record<string, number> = {
+  Ç: 0x80, ü: 0x81, é: 0x82, â: 0x83, ã: 0x84, à: 0x85, Á: 0x86, ç: 0x87, ê: 0x88, Ê: 0x89, Í: 0x8b, Ô: 0x8c, Ã: 0x8e,
+  Â: 0x8f, É: 0x90, À: 0x91, ô: 0x93, õ: 0x94, Ú: 0x96, Õ: 0x99, Ü: 0x9a, Ó: 0x9f, á: 0xa0, í: 0xa1, ó: 0xa2, ú: 0xa3,
+  ñ: 0xa4, Ñ: 0xa5, ª: 0xa6, º: 0xa7, '°': 0xf8,
+};
+
+/** Texto → bytes da CP 860; fora dela, a letra sem o acento (ou "?") */
+function cp860(s: string): number[] {
+  return [...s.normalize('NFC')].map((c) => {
+    const n = c.charCodeAt(0);
+    if (n < 128) return n;
+    if (CP860[c]) return CP860[c];
+    const base = c.normalize('NFD').charCodeAt(0);
+    return base < 128 ? base : 0x3f;
+  });
+}
+
+/** Quebra nas palavras (palavra maior que a linha é cortada) */
+function quebrar(s: string, colunas: number): string[] {
+  const linhas: string[] = [];
+  let atual = '';
+  for (const palavra of s.split(/\s+/).filter(Boolean)) {
+    for (let p = palavra; p; p = p.slice(colunas)) {
+      const pedaco = p.slice(0, colunas);
+      if (!atual) atual = pedaco;
+      else if (atual.length + 1 + pedaco.length <= colunas) atual += ` ${pedaco}`;
+      else {
+        linhas.push(atual);
+        atual = pedaco;
+      }
+    }
+  }
+  return atual ? [...linhas, atual] : linhas.length ? linhas : [''];
+}
+
+/**
+ * DANFE NFC-e com as letras da própria impressora: fonte B (64 colunas na bobina de 80 mm, 42 na de 58) e fonte A
+ * em negrito nos destaques (nome, título, chave e valor a pagar), QR-Code pelo comando da impressora (GS ( k).
+ * Sem o corte: o agente acrescenta. `largura` = pontos por linha (576 na de 80 mm, 384 na de 58).
+ */
+export function gerarDanfeEscpos(xml: string, opcoes: OpcoesDanfe = {}, largura = 576): Buffer {
+  const doc = lerXml(xml);
+  const inf = (doc?.nfeProc?.NFe || doc?.NFe)?.infNFe;
+  if (!inf) throw new Error('O XML informado não contém uma NF-e.');
+  if (String(inf.ide?.mod) !== '65') throw new Error('Só a NFC-e sai em ESC/POS: a NF-e é impressa em folha.');
+  const chave = String(inf['@Id'] || '').replace(/\D/g, '');
+  const estreita = largura < 576;
+  const colunasB = estreita ? 42 : 64;
+  const colunasA = estreita ? 32 : 48;
+
+  const b: number[] = [0x1b, 0x40, 0x1b, 0x74, 3]; // ESC @ e a página de código do português
+  const fonte = (grande: boolean, negrito: boolean) => b.push(0x1b, 0x4d, grande ? 0 : 1, 0x1b, 0x45, negrito ? 1 : 0);
+  const alinhar = (centro: boolean) => b.push(0x1b, 0x61, centro ? 1 : 0);
+  const escrever = (s: string) => b.push(...cp860(s), 0x0a);
+  /** Esquerda e direita na mesma linha; sem espaço para a esquerda (bobina de 58 mm), ela vai numa linha só dela */
+  const linha = (esq: string, dir: string, colunas: number) => {
+    const resto = colunas - dir.length - (dir ? 1 : 0);
+    if (dir && esq.length > resto && resto < 16) {
+      escrever(esq.slice(0, colunas));
+      escrever(dir.padStart(colunas));
+    } else escrever(esq.slice(0, resto).padEnd(resto + (dir ? 1 : 0)) + dir);
+  };
+
+  for (const bl of conteudoBobina(inf, chave, xml, opcoes)) {
+    if (bl.t === 'texto') {
+      const colunas = bl.negrito ? colunasA : colunasB;
+      fonte(!!bl.negrito, !!bl.negrito);
+      alinhar(!!bl.centro);
+      for (const l of quebrar(bl.s, colunas)) escrever(l);
+      alinhar(false);
+    } else if (bl.t === 'linha') {
+      fonte(!!bl.negrito, !!bl.negrito);
+      linha(bl.esq, bl.dir, bl.negrito ? colunasA : colunasB);
+    } else if (bl.t === 'tracos') {
+      fonte(false, false);
+      escrever('-'.repeat(colunasB));
+    } else {
+      // Consumidor, número e protocolo; o QR-Code embaixo, centralizado (a impressora não põe texto ao lado da imagem)
+      for (const [s, negrito] of bl.aoLado) {
+        fonte(false, !!negrito);
+        for (const l of quebrar(s, colunasB)) escrever(l);
+      }
+      if (bl.qr) {
+        const dados = cp860(bl.qr);
+        const n = dados.length + 3;
+        alinhar(true);
+        b.push(0x1d, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0); // modelo 2
+        b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x43, estreita ? 4 : 5); // tamanho do módulo (pontos)
+        b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31); // correção de erro M
+        b.push(0x1d, 0x28, 0x6b, n % 256, Math.floor(n / 256), 0x31, 0x50, 0x30, ...dados); // guarda o conteúdo
+        b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30); // imprime
+        b.push(0x0a);
+        alinhar(false);
+      }
+    }
+  }
+  fonte(false, false);
+  return Buffer.from(b);
 }

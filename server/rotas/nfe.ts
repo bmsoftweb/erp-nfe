@@ -9,7 +9,7 @@ import { CONFIG_PADRAO, ConfigNFe, gravarConfig, lerConfig, preservarSegredos, s
 import { carregarCertificado, montarContexto, carregarEmitente } from '../nfe/contexto.js';
 import { assinar, conferirAssinatura } from '../nfe/assinatura.js';
 import { gerarNFe } from '../nfe/gerarNFe.js';
-import { OpcoesDanfe, gerarDanfe } from '../nfe/danfe.js';
+import { OpcoesDanfe, gerarDanfe, gerarDanfeEscpos } from '../nfe/danfe.js';
 import { enviarEmail } from '../nfe/email.js';
 import { TIPOS_EVENTO } from '../nfe/eventos.js';
 import { UFS } from '../nfe/servicos.js';
@@ -608,6 +608,13 @@ export function criarRotasNFe(): Router {
       : undefined;
     // NFC-e de contingência sai em 2 vias (Anexo 11, art. 104, § 6º): a 2ª chamada manda via = 'estabelecimento'
     const via = String(req.body?.via ?? req.query.via ?? '') === 'estabelecimento' ? 'estabelecimento' as const : undefined;
+    // Impressora térmica pelo agente do PDV: comandos ESC/POS prontos, com as letras e o QR-Code da impressora
+    if (req.body?.formato === 'escpos') {
+      const largura = Number(req.body?.largura) === 384 ? 384 : 576;
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.send(gerarDanfeEscpos(xml, { ...(await opcoesDanfe(config, xml, empresaId)), rodape, via }, largura));
+      return;
+    }
     const pdf = await gerarDanfe(xml, { ...(await opcoesDanfe(config, xml, empresaId)), rodape, via });
 
     res.setHeader('Content-Type', 'application/pdf');
