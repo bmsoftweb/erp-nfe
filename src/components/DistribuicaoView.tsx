@@ -120,7 +120,7 @@ export const DistribuicaoView: React.FC<{ meta: Meta | null }> = ({ meta }) => {
                     <td className="py-2">
                       {d.chave ? (
                         <select
-                          className="text-[11px] bg-stone-50 dark:bg-stone-800 py-1 px-2 cursor-pointer"
+                          className="text-[11px] bg-blue-500/[0.03] dark:bg-[#2b2e38] py-1 px-2 cursor-pointer"
                           disabled={manifestando === d.chave}
                           value=""
                           onChange={(e) => e.target.value && manifestar(d.chave, e.target.value)}
