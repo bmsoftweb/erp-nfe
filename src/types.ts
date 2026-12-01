@@ -4,6 +4,8 @@ export interface Usuario {
   nome: string;
   email: string;
   cargo?: string;
+  /** sys_usuarios.nivel: super, admin ou user */
+  nivel?: string;
 }
 
 export interface Emitente {

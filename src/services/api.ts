@@ -85,6 +85,12 @@ export const gravarConfig = (config: Partial<ConfigNFe>) =>
 export const gravarEmitente = (emitente: Partial<Emitente>) =>
   pedir<{ success: boolean; emitente: Emitente }>('/emitente', { method: 'PUT', body: JSON.stringify(emitente) });
 
+// Emitente novo: só o usuário admin ou super (o servidor confere)
+export interface EmpresaSemEmitente { id: number; cnpj: string; razao_social: string; nome_fantasia: string | null; cidade: string | null; uf: string | null }
+export const empresasSemEmitente = () => pedir<{ empresas: EmpresaSemEmitente[] }>('/emitentes/novos');
+export const criarEmitente = (id: number, crt: number) =>
+  post<{ success: boolean; cnpj: string; semMunicipio: boolean }>('/emitentes', { id, crt });
+
 // O certificado (sys_empresas_certificados) é gravado no BM-Master; aqui só vem junto de buscarConfig()
 
 // ---------------------------------------------------------------------------

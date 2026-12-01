@@ -53,12 +53,12 @@ const NOME_PAF = 'BM-PDV';
 const PAF_UFS = ['SC'];
 
 /**
- * UF do PAF-NFC-e que a filial do emitente segue (sys_empresas.paf_uf, pelo CNPJ; null = não usa PAF).
+ * UF do PAF-NFC-e que a filial do emitente segue (sys_empresas.paf_uf, pelo id: o CNPJ pode se repetir; null = não usa PAF).
  * Antes do script extras/2026-11-29_sys_empresas_paf_uf.sql do erp-pdv vale a regra antiga: emitente de SC usa o PAF.
  */
 export async function pafUfDo(emitente: Emitente): Promise<string | null> {
   const [[e]] = await pool
-    .query<any[]>('SELECT paf_uf FROM sys_empresas WHERE cnpj = ? COLLATE utf8mb4_unicode_ci ORDER BY ativo DESC, id LIMIT 1', [emitente.cnpj])
+    .query<any[]>('SELECT paf_uf FROM sys_empresas WHERE id = ?', [emitente.id])
     .catch((err) => {
       if (err?.code === 'ER_BAD_FIELD_ERROR') return [[{ paf_uf: String(emitente.uf).toUpperCase() === 'SC' ? 'SC' : null }]] as any;
       throw err;

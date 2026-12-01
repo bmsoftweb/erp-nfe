@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Building2, FileCog, FolderTree, Globe2, Mail, Printer, Save, ShieldCheck,
+  Building2, FileCog, FolderTree, Globe2, Mail, Plus, Printer, Save, ShieldCheck,
 } from 'lucide-react';
 import * as api from '../services/api';
 import { CertificadoInfo, ConfigNFe, Emitente, Meta } from '../types';
@@ -17,7 +17,8 @@ import { formatarCnpj, formatarData } from '../utils/formatters';
 export const ConfiguracoesView: React.FC<{
   meta: Meta | null;
   onSalvou: () => void;
-}> = ({ meta, onSalvou }) => {
+  admin?: boolean;
+}> = ({ meta, onSalvou, admin }) => {
   const [aba, setAba] = useState('certificado');
   const [config, setConfig] = useState<ConfigNFe | null>(null);
   const [emitente, setEmitente] = useState<Emitente | null>(null);
@@ -81,6 +82,7 @@ export const ConfiguracoesView: React.FC<{
           { id: 'arquivos', rotulo: 'Arquivos', icone: <FolderTree className="w-3.5 h-3.5" /> },
           { id: 'danfe', rotulo: 'Documento Auxiliar', icone: <Printer className="w-3.5 h-3.5" /> },
           { id: 'email', rotulo: 'Email', icone: <Mail className="w-3.5 h-3.5" /> },
+          ...(admin ? [{ id: 'novo', rotulo: 'Novo emitente', icone: <Plus className="w-3.5 h-3.5" /> }] : []),
         ]}
       />
 
@@ -585,12 +587,93 @@ export const ConfiguracoesView: React.FC<{
         </Secao>
       )}
 
+      {aba === 'novo' && admin && <NovoEmitente />}
+
       {/* Barra de ações no pé, como a do formulário do b2b admin */}
-      <div className="px-4 py-3 border-b border-stone-200 dark:border-stone-800 flex items-center justify-end gap-2.5 bg-stone-50 dark:bg-stone-950/40">
+      {aba !== 'novo' && <div className="px-4 py-3 border-b border-stone-200 dark:border-stone-800 flex items-center justify-end gap-2.5 bg-stone-50 dark:bg-stone-950/40">
         <Botao variante="primario" icone={<Save className="w-3.5 h-3.5" />} carregando={salvando} onClick={salvar}>
           Salvar Configurações
         </Botao>
-      </div>
+      </div>}
     </div>
+  );
+};
+
+const CRTS = [
+  { valor: 1, rotulo: '1 — Simples Nacional' },
+  { valor: 2, rotulo: '2 — Simples, excesso de sublimite' },
+  { valor: 3, rotulo: '3 — Regime Normal' },
+  { valor: 4, rotulo: '4 — MEI' },
+];
+
+/** Usuário admin (ou super): empresa do BM-Master sem emitente vira emitente, com o endereço copiado dela */
+const NovoEmitente: React.FC = () => {
+  const [empresas, setEmpresas] = useState<api.EmpresaSemEmitente[] | null>(null);
+  const [id, setId] = useState('');
+  const [crt, setCrt] = useState('');
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [gravando, setGravando] = useState(false);
+
+  const carregar = () => api.empresasSemEmitente().then((r) => setEmpresas(r.empresas)).catch((e) => setErro(e.message));
+  useEffect(() => { carregar(); }, []);
+
+  const criar = async () => {
+    setErro(null);
+    if (!id || !crt) return setErro('Escolha a empresa e o regime tributário (CRT).');
+    setGravando(true);
+    try {
+      const r = await api.criarEmitente(Number(id), Number(crt));
+      setAviso(
+        `Emitente criado (CNPJ ${formatarCnpj(r.cnpj)}).${r.semMunicipio ? ' Município não achado na tabela do IBGE: preencha o código na aba Emitente.' : ''}` +
+          ' Para completar, entre no erp-nfe com esse CNPJ e um usuário da empresa: certificado no BM-Master, CSC na aba Geral e série em Séries.',
+      );
+      setId('');
+      setCrt('');
+      carregar();
+    } catch (e: any) {
+      setErro(e.message);
+    } finally {
+      setGravando(false);
+    }
+  };
+
+  return (
+    <Secao titulo="Novo emitente" descricao="Empresa do BM-Master que passa a emitir NF-e e NFC-e (usuário admin; o super vê todos os grupos)">
+      {aviso && <AvisoSucesso mensagem={aviso} onFechar={() => setAviso(null)} />}
+      {erro && <AvisoErro mensagem={erro} onFechar={() => setErro(null)} />}
+      {empresas && !empresas.length ? (
+        <p className="text-xs text-stone-500">Todas as empresas ativas do BM-Master já são emitentes.</p>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <Selecao
+            rotulo="Empresa"
+            required
+            autoFocus
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            opcoes={[
+              { valor: '', rotulo: empresas ? 'Escolha a empresa' : 'Carregando…' },
+              ...(empresas || []).map((e) => ({
+                valor: String(e.id),
+                rotulo: `${e.id} — ${e.nome_fantasia || e.razao_social} — ${formatarCnpj(e.cnpj)} — ${e.cidade || ''}/${e.uf || ''}`,
+              })),
+            ]}
+            className="lg:col-span-5"
+          />
+          <Selecao
+            rotulo="Regime tributário (CRT)"
+            required
+            value={crt}
+            onChange={(e) => setCrt(e.target.value)}
+            opcoes={[{ valor: '', rotulo: 'Escolha o regime' }, ...CRTS]}
+            className="lg:col-span-4"
+          />
+          <Botao variante="primario" icone={<Building2 className="w-3.5 h-3.5" />} carregando={gravando} onClick={criar} className="lg:col-span-3 whitespace-nowrap">
+            Criar emitente
+          </Botao>
+        </div>
+      )}
+    </Secao>
   );
 };

@@ -19,6 +19,8 @@ export interface UsuarioSessao {
   empresaId: number;
   nome: string;
   email: string;
+  /** sys_usuarios.nivel: super, admin ou user */
+  nivel: string;
 }
 
 declare global {
@@ -66,7 +68,8 @@ export function lerToken(token: string, agoraMs = Date.now()): { uid: number; em
 
   try {
     const dados = JSON.parse(Buffer.from(corpo, 'base64url').toString('utf8'));
-    if (!dados?.uid || !dados?.emp || Number(dados.exp) < agoraMs) return null;
+    // A empresa 0 (testes) é válida: só o id ausente ou fora do formato invalida
+    if (!dados?.uid || !Number.isInteger(dados?.emp) || dados.emp < 0 || Number(dados.exp) < agoraMs) return null;
     return { uid: Number(dados.uid), emp: Number(dados.emp) };
   } catch {
     return null;
@@ -83,12 +86,13 @@ async function carregarUsuario(id: number): Promise<UsuarioSessao | null> {
   const emCache = cacheUsuarios.get(id);
   if (emCache && emCache.ate > Date.now()) return emCache.usuario;
 
-  // Usuário do ERP (sys_usuarios); o emitente é a nfe_empresas com o CNPJ da empresa dele
+  // Usuário do ERP (sys_usuarios); o emitente é a nfe_empresas da empresa dele (mesmo id: o CNPJ pode se repetir,
+  // como a empresa de testes e a verdadeira com o mesmo certificado)
   const [linhas] = await pool.query<any[]>(
-    `SELECT u.id, e.id AS empresa_id, u.login AS nome, u.login AS email
+    `SELECT u.id, e.id AS empresa_id, u.login AS nome, u.login AS email, u.nivel
        FROM sys_usuarios u
        JOIN sys_empresas se ON se.id = u.empresa_id
-       JOIN nfe_empresas e ON e.cnpj = se.cnpj COLLATE utf8mb4_unicode_ci
+       JOIN nfe_empresas e ON e.id = se.id
       WHERE u.id = ? AND u.ativo = 1 AND se.ativo = 1 AND e.ativo = 1
       LIMIT 1`,
     [id],
@@ -100,6 +104,7 @@ async function carregarUsuario(id: number): Promise<UsuarioSessao | null> {
         empresaId: Number(linhas[0].empresa_id),
         nome: String(linhas[0].nome || ''),
         email: String(linhas[0].email || ''),
+        nivel: String(linhas[0].nivel || ''),
       }
     : null;
 

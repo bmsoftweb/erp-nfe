@@ -229,7 +229,7 @@ export default function App() {
             {abaAtiva === 'distribuicao' && <DistribuicaoView meta={meta} />}
             {abaAtiva === 'series' && <SeriesView />}
             {abaAtiva === 'tabelas' && <TabelasView />}
-            {abaAtiva === 'configuracoes' && <ConfiguracoesView meta={meta} onSalvou={recarregar} />}
+            {abaAtiva === 'configuracoes' && <ConfiguracoesView meta={meta} onSalvou={recarregar} admin={usuario.nivel === 'admin' || usuario.nivel === 'super'} />}
             {abaAtiva === 'log' && <LogView />}
           </main>
         )}

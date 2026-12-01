@@ -168,6 +168,8 @@ conferir('token de sessão: vale só inteiro, dentro do prazo e com o segredo ce
     const agora = Date.now();
     const token = criarToken(7, 1, agora);
     assert.deepStrictEqual(lerToken(token, agora), { uid: 7, emp: 1 });
+    // Empresa 0 (testes) também emite
+    assert.deepStrictEqual(lerToken(criarToken(7, 0, agora), agora), { uid: 7, emp: 0 });
 
     // Trocar a empresa no corpo sem refazer a assinatura: era o ataque do x-empresa-id
     const [corpo, assinatura] = token.split('.');

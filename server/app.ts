@@ -66,22 +66,15 @@ export function createApp() {
         return res.status(400).json({ success: false, error: 'Informe o CNPJ do emitente e o usuário.' });
       }
 
-      const [empresas] = await pool.query<any[]>(
-        'SELECT * FROM nfe_empresas WHERE cnpj = ? LIMIT 1',
-        [cnpjLimpo],
-      );
-      if (!empresas.length) {
+      const [[algum]] = await pool.query<any[]>('SELECT id FROM nfe_empresas WHERE cnpj = ? LIMIT 1', [cnpjLimpo]);
+      if (!algum) {
         return res.status(401).json({ success: false, error: 'Nenhum emitente cadastrado com este CNPJ.' });
       }
 
-      const empresa = empresas[0];
-      if (!empresa.ativo) {
-        return res.status(401).json({ success: false, error: 'Este emitente está inativo.' });
-      }
-
-      // Usuários do ERP (sys_usuarios), ligados ao emitente pelo CNPJ da empresa
+      // Usuários do ERP (sys_usuarios) das empresas com este CNPJ; o emitente é o da empresa do usuário (mesmo id),
+      // porque o CNPJ pode se repetir (empresa de testes e a verdadeira com o mesmo certificado)
       const [usuarios] = await pool.query<any[]>(
-        `SELECT u.id, u.login AS nome, u.login AS email, u.senha_hash
+        `SELECT u.id, u.login AS nome, u.login AS email, u.nivel, u.senha_hash, u.empresa_id
            FROM sys_usuarios u
            JOIN sys_empresas se ON se.id = u.empresa_id
           WHERE se.cnpj = ? AND LOWER(TRIM(u.login)) = ? AND u.ativo = 1 AND se.ativo = 1
@@ -93,6 +86,13 @@ export function createApp() {
       }
 
       const encontrado = usuarios[0];
+      const [[empresa]] = await pool.query<any[]>('SELECT * FROM nfe_empresas WHERE id = ? LIMIT 1', [encontrado.empresa_id]);
+      if (!empresa) {
+        return res.status(401).json({ success: false, error: 'A empresa deste usuário não está cadastrada como emitente.' });
+      }
+      if (!empresa.ativo) {
+        return res.status(401).json({ success: false, error: 'Este emitente está inativo.' });
+      }
       const informada = String(senha || '');
       const semSenhaCadastrada = !String(encontrado.senha_hash || '').trim();
 
@@ -155,7 +155,7 @@ export function createApp() {
       res.json({
         success: true,
         token: criarToken(u.id, u.empresaId),
-        usuario: { id: u.id, nome: u.nome, email: u.email, empresa_id: u.empresaId },
+        usuario: { id: u.id, nome: u.nome, email: u.email, empresa_id: u.empresaId, nivel: u.nivel },
         empresa: empresas[0],
       });
     } catch (err: any) {

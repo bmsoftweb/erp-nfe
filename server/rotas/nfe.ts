@@ -180,6 +180,51 @@ export function criarRotasNFe(): Router {
     res.json({ success: true, emitente: await carregarEmitente(empresaId) });
   }));
 
+  // Emitente novo (usuário admin ou super): nfe_empresas com o mesmo id e CNPJ da empresa do BM-Master, endereço copiado dela
+  // e o código IBGE achado na cad_cidades pelo nome e UF. Certificado, CSC e série são feitos depois, entrando com o CNPJ novo.
+  // Como no BM-Master: o super vê todas as empresas; o admin, só as do próprio grupo.
+  const semEmitente = (req: Request): [string, unknown[]] => {
+    const nivel = req.usuario?.nivel;
+    if (nivel !== 'admin' && nivel !== 'super') throw new Error('Só o usuário admin cadastra emitente.');
+    return [
+      `FROM sys_empresas se
+        WHERE se.ativo = 1 AND se.id NOT IN (SELECT id FROM nfe_empresas)
+          ${nivel === 'super' ? '' : 'AND se.grupo_id = (SELECT grupo_id FROM sys_usuarios WHERE id = ?)'}`,
+      nivel === 'super' ? [] : [req.usuario!.id],
+    ];
+  };
+
+  r.get('/emitentes/novos', rota(async (req, res) => {
+    const [de, params] = semEmitente(req);
+    const [empresas] = await pool.query<any[]>(`SELECT se.id, se.cnpj, se.razao_social, se.nome_fantasia, se.cidade, se.uf ${de} ORDER BY se.id`, params);
+    res.json({ empresas });
+  }));
+
+  r.post('/emitentes', rota(async (req, res) => {
+    const [de, params] = semEmitente(req);
+    const id = Number(req.body?.id);
+    const crt = Number(req.body?.crt);
+    if (![1, 2, 3, 4].includes(crt)) throw new Error('Escolha o regime tributário (CRT).');
+    const [[se]] = await pool.query<any[]>(`SELECT se.* ${de} AND se.id = ?`, [...params, id]);
+    if (!se) throw new Error('Empresa não encontrada, inativa ou já cadastrada como emitente.');
+    const cnpj = String(se.cnpj || '').replace(/\D/g, '');
+    if (cnpj.length !== 14) throw new Error(`A empresa ${id} está sem CNPJ válido no BM-Master.`);
+    const [[cidade]] = await pool.query<any[]>(
+      'SELECT codigo_ibge, nome FROM cad_cidades WHERE nome = ? COLLATE utf8mb4_unicode_ci AND uf = ? LIMIT 1',
+      [se.cidade ?? '', se.uf ?? ''],
+    );
+    const so = (v: unknown) => String(v ?? '').replace(/\D/g, '') || null;
+    await pool.query(
+      `INSERT INTO nfe_empresas (id, cnpj, inscricao_estadual, razao_social, nome_fantasia, logradouro, numero, complemento,
+         bairro, codigo_municipio, municipio, uf, cep, fone, crt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, cnpj, se.inscricao_estadual || null, se.razao_social || se.nome_fantasia || `EMPRESA ${id}`, se.nome_fantasia || null,
+        se.logradouro || null, se.numero || null, se.complemento || null, se.bairro || null, cidade?.codigo_ibge ?? null,
+        cidade?.nome ?? se.cidade ?? null, se.uf || null, so(se.cep), so(se.telefone), crt],
+    );
+    res.json({ success: true, cnpj, semMunicipio: !cidade });
+  }));
+
   // O certificado (sys_empresas_certificados) é gravado e removido só no BM-Master:
   // Grupos › Empresas › Configurações › Certificados. Aqui ele só é lido.
 
