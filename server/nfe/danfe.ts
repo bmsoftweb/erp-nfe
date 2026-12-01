@@ -956,6 +956,10 @@ function cp860(s: string): number[] {
   });
 }
 
+/** QR-Code na bobina de 80 mm: módulo de 5 pontos; bytes que cabem em cada versão com correção M (1 a 20) */
+const QR_MODULO = 5;
+const QR_BYTES_M = [14, 26, 42, 62, 84, 106, 122, 152, 180, 213, 251, 287, 331, 362, 412, 450, 504, 560, 624, 666];
+
 /** Quebra nas palavras (palavra maior que a linha é cortada) */
 function quebrar(s: string, colunas: number): string[] {
   const linhas: string[] = [];
@@ -993,6 +997,15 @@ export function gerarDanfeEscpos(xml: string, opcoes: OpcoesDanfe = {}, largura 
   const fonte = (grande: boolean, negrito: boolean) => b.push(0x1b, 0x4d, grande ? 0 : 1, 0x1b, 0x45, negrito ? 1 : 0);
   const alinhar = (centro: boolean) => b.push(0x1b, 0x61, centro ? 1 : 0);
   const escrever = (s: string) => b.push(...cp860(s), 0x0a);
+  /** QR-Code pelo comando da impressora (GS ( k): modelo 2, correção M, módulo em pontos */
+  const qrcode = (dados: number[], modulo: number) => {
+    const n = dados.length + 3;
+    b.push(0x1d, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0);
+    b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x43, modulo);
+    b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31);
+    b.push(0x1d, 0x28, 0x6b, n % 256, n >> 8, 0x31, 0x50, 0x30, ...dados);
+    b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30);
+  };
   /** Esquerda e direita na mesma linha; sem espaço para a esquerda (bobina de 58 mm), ela vai numa linha só dela */
   const linha = (esq: string, dir: string, colunas: number) => {
     const resto = colunas - dir.length - (dir ? 1 : 0);
@@ -1017,21 +1030,37 @@ export function gerarDanfeEscpos(xml: string, opcoes: OpcoesDanfe = {}, largura 
     } else if (bl.t === 'tracos') {
       fonte(false, false);
       escrever('-'.repeat(colunasB));
+    } else if (bl.qr && !estreita) {
+      // Bobina de 80 mm: QR-Code à esquerda e o texto ao lado, no modo página (ESC L), duas áreas (ESC W) em pontos (GS P 203)
+      const dados = cp860(bl.qr);
+      const versao = QR_BYTES_M.findIndex((cap) => cap >= dados.length) + 1 || 40;
+      const ladoQr = (17 + 4 * versao) * QR_MODULO;
+      const xTexto = ladoQr + 16;
+      const colunas = Math.floor((largura - xTexto) / 9); // fonte B: 9 pontos por letra
+      // Rótulo e valor que não cabem juntos ("Data de autorização: ...") quebram depois do rótulo, não no meio da data
+      const linhas = bl.aoLado.flatMap(([s, negrito]) =>
+        (s.length > colunas && s.includes(': ') ? s.replace(': ', ':\n').split('\n') : [s]).flatMap((p) => quebrar(p, colunas)).map((l) => [l, !!negrito] as const),
+      );
+      const altura = Math.max(ladoQr, linhas.length * 30) + 8;
+      const area = (x: number, w: number) => b.push(0x1b, 0x57, x % 256, x >> 8, 0, 0, w % 256, w >> 8, altura % 256, altura >> 8);
+      b.push(0x1d, 0x50, 203, 203, 0x1b, 0x4c, 0x1b, 0x33, 30); // pontos, modo página, entrelinha de 30 pontos
+      area(0, ladoQr);
+      qrcode(dados, QR_MODULO);
+      area(xTexto, largura - xTexto);
+      for (const [l, negrito] of linhas) {
+        fonte(false, negrito);
+        escrever(l);
+      }
+      b.push(0x0c, 0x1b, 0x32, 0x1d, 0x50, 0, 0); // imprime a página e volta ao normal (entrelinha e unidades padrão)
     } else {
-      // Consumidor, número e protocolo; o QR-Code embaixo, centralizado (a impressora não põe texto ao lado da imagem)
+      // Bobina de 58 mm: consumidor, número e protocolo; o QR-Code embaixo, centralizado (não cabe texto ao lado)
       for (const [s, negrito] of bl.aoLado) {
         fonte(false, !!negrito);
         for (const l of quebrar(s, colunasB)) escrever(l);
       }
       if (bl.qr) {
-        const dados = cp860(bl.qr);
-        const n = dados.length + 3;
         alinhar(true);
-        b.push(0x1d, 0x28, 0x6b, 4, 0, 0x31, 0x41, 0x32, 0); // modelo 2
-        b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x43, estreita ? 4 : 5); // tamanho do módulo (pontos)
-        b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x45, 0x31); // correção de erro M
-        b.push(0x1d, 0x28, 0x6b, n % 256, Math.floor(n / 256), 0x31, 0x50, 0x30, ...dados); // guarda o conteúdo
-        b.push(0x1d, 0x28, 0x6b, 3, 0, 0x31, 0x51, 0x30); // imprime
+        qrcode(cp860(bl.qr), 4);
         b.push(0x0a);
         alinhar(false);
       }
