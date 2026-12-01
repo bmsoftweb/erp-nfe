@@ -73,7 +73,8 @@ function exigirForaDoPaf(paf: unknown) {
  */
 export function empresaDaRequisicao(req: Request): number {
   const id = req.usuario?.empresaId;
-  if (!id) throw new Error('Sessão sem empresa. Entre novamente.');
+  // A empresa 0 (testes) é válida
+  if (id == null) throw new Error('Sessão sem empresa. Entre novamente.');
   return id;
 }
 
