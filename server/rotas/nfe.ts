@@ -18,7 +18,7 @@ import { dataHoraMysql, paraBR } from '../nfe/datas.js';
 import { recortarElemento, semDeclaracao, valorTag } from '../nfe/xml.js';
 import { FalhaSchema, exigirValido, validarNFe, validarQualquer } from '../nfe/validacao.js';
 import { exigirSerie, proximoNumero } from '../nfe/numeracao.js';
-import { comModelo } from '../nfe/concentrador.js';
+import { comModelo, situacaoPeloStatus } from '../nfe/concentrador.js';
 import { atualizarTabela, situacaoTabelas } from '../tabelas.js';
 import {
   autorizar,
@@ -242,14 +242,15 @@ export function criarRotasNFe(): Router {
 
     // A consulta é a forma mais confiável de fechar a situação do documento
     if (ret.dados?.protocolo) {
+      const autorizada = situacaoPeloStatus(ret.cStat) === 'autorizada';
       await pool.query(
         `UPDATE nfe_documentos SET protocolo = ?, codigo_status = ?, motivo = ?,
-                situacao = CASE WHEN ? = 101 THEN 'cancelada' WHEN ? IN (100,150) THEN 'autorizada' ELSE situacao END
+                situacao = CASE WHEN ? = 101 THEN 'cancelada' WHEN ? THEN 'autorizada' ELSE situacao END
           WHERE empresa_id = ? AND chave = ?`,
-        [ret.dados.protocolo, ret.cStat, ret.xMotivo, ret.cStat, ret.cStat, ctx.empresaId, req.body.chave],
+        [ret.dados.protocolo, ret.cStat, ret.xMotivo, ret.cStat, autorizada, ctx.empresaId, req.body.chave],
       );
       // Autorizada: grava o nfeProc; NFC-e de contingência gerada de novo (art. 104, § 4º, III) fica para reimprimir
-      if ([100, 150].includes(ret.cStat) && ret.dados.protNFe) {
+      if (autorizada && ret.dados.protNFe) {
         const [[d]] = await pool.query<any[]>('SELECT id, xml FROM nfe_documentos WHERE empresa_id = ? AND chave = ? LIMIT 1',
           [ctx.empresaId, req.body.chave]);
         if (d?.xml) {

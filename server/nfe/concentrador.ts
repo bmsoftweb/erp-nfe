@@ -67,7 +67,8 @@ export function decidir(situacao: string | undefined, idadeS: number): Acao {
 
 /** Situação da nota pelo cStat do protocolo ou da consulta pela chave */
 export function situacaoPeloStatus(cStat: number): 'autorizada' | 'cancelada' | 'denegada' | 'rejeitada' {
-  if (cStat === 100 || cStat === 150) return 'autorizada';
+  // 120 = autorizada com alerta (NT 2026.002): vale como a 100, o alerta vem no cMsg/xMsg do protocolo
+  if ([100, 120, 150].includes(cStat)) return 'autorizada';
   if ([101, 151, 155].includes(cStat)) return 'cancelada';
   if ([110, 205, 301, 302, 303].includes(cStat)) return 'denegada';
   return 'rejeitada';

@@ -22,6 +22,7 @@ import { DECLARACAO, NS_NFE, escapar, grupoObrigatorio, lerXml, limparTexto, num
 import { dataHoraDFe, agora } from './datas.js';
 import { acharTipoEvento, COND_USO_CCE, EVENTOS_CANCELAVEIS } from './eventos.js';
 import { chaveValida, lerChave } from './chave.js';
+import { situacaoPeloStatus } from './concentrador.js';
 import { exigirValido, validarEvento, validarInutilizacao, validarNFe } from './validacao.js';
 
 export interface Retorno {
@@ -626,7 +627,7 @@ export async function autorizar(
     motivoNota: protNFe ? valorTag(protNFe, 'xMotivo') : '',
     protocolo: protNFe ? valorTag(protNFe, 'nProt') : '',
     protNFe,
-    autorizada: cStatNota === 100 || cStatNota === 150,
+    autorizada: situacaoPeloStatus(cStatNota) === 'autorizada',
   };
   return ret;
 }

@@ -783,6 +783,7 @@ async function principal() {
 
   await conferir('concentrador: cStat do protocolo e da consulta viram a situação certa', async () => {
     assert.strictEqual(situacaoPeloStatus(100), 'autorizada');
+    assert.strictEqual(situacaoPeloStatus(120), 'autorizada'); // com alerta (NT 2026.002)
     assert.strictEqual(situacaoPeloStatus(150), 'autorizada');
     assert.strictEqual(situacaoPeloStatus(101), 'cancelada');
     assert.strictEqual(situacaoPeloStatus(110), 'denegada');
