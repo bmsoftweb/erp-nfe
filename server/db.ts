@@ -1,4 +1,5 @@
 import mysql from 'mysql2/promise';
+import { bancoAtual, poolPorBanco } from './banco.js';
 
 const dbConfig: mysql.PoolOptions = {
   host: process.env.MYSQL_HOST || 'localhost',
@@ -14,7 +15,8 @@ const dbConfig: mysql.PoolOptions = {
   dateStrings: true,
 };
 
-export const pool = mysql.createPool(dbConfig);
+/** Vai para o banco do usuário da requisição (server/banco.ts); fora dela, o padrão (MYSQL_DATABASE) */
+export const pool = poolPorBanco((database) => mysql.createPool({ ...dbConfig, database }));
 
 /**
  * Variáveis de conexão que não foram definidas.
@@ -61,7 +63,7 @@ export async function checkDbHealth() {
       host: dbConfig.host,
       port: dbConfig.port,
       user: dbConfig.user,
-      database: dbConfig.database,
+      database: bancoAtual(),
       tableCounts: {},
       tabelasFaltando: DB_TABLES,
     };
@@ -90,7 +92,7 @@ export async function checkDbHealth() {
       connected: true,
       latencyMs,
       version: verRows[0]?.version || '',
-      database: verRows[0]?.db || dbConfig.database,
+      database: verRows[0]?.db || bancoAtual(),
       host: dbConfig.host,
       port: dbConfig.port,
       user: dbConfig.user,
@@ -106,7 +108,7 @@ export async function checkDbHealth() {
       host: dbConfig.host,
       port: dbConfig.port,
       user: dbConfig.user,
-      database: dbConfig.database,
+      database: bancoAtual(),
       tableCounts: {},
       tabelasFaltando: DB_TABLES,
     };

@@ -17,6 +17,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import type { PoolConnection } from 'mysql2/promise';
 import { pool } from '../db.js';
+import { bancoAtual } from '../banco.js';
 import { carregarCertificado, carregarEmitente, Contexto, montarContexto } from '../nfe/contexto.js';
 import { lerConfig } from '../config.js';
 import { assinar, assinarDocumentoSha256 } from '../nfe/assinatura.js';
@@ -389,7 +390,7 @@ type Fila = {
 };
 
 /** Último sefazFora de cada empresa, para quem chega com a fila ocupada. ponytail: por processo (cada instância da Vercel tem o seu) */
-const ultimoSefazFora = new Map<number, boolean>();
+const ultimoSefazFora = new Map<string, boolean>();
 
 /**
  * Uma fila por empresa de cada vez (cron, timer do servidor, caixas e emissões chamam juntos): a que chega com
@@ -407,11 +408,11 @@ export async function transmitirContingencia(ctx: Contexto, sonda = false): Prom
         "SELECT COUNT(*) AS n FROM nfe_documentos WHERE empresa_id = ? AND modelo = '65' AND ambiente = ? AND situacao = 'contingencia'",
         [ctx.empresaId, ctx.config.webservice.ambiente],
       );
-      return { transmitidas: 0, pendentes: Number(n), sefazFora: ultimoSefazFora.get(ctx.empresaId) ?? false, ...(await avisos()) };
+      return { transmitidas: 0, pendentes: Number(n), sefazFora: ultimoSefazFora.get(`${bancoAtual()}:${ctx.empresaId}`) ?? false, ...(await avisos()) };
     }
     try {
       const r = await transmitirFila(ctx, sonda);
-      ultimoSefazFora.set(ctx.empresaId, r.sefazFora);
+      ultimoSefazFora.set(`${bancoAtual()}:${ctx.empresaId}`, r.sefazFora);
       return { ...r, ...(await avisos()) };
     } finally {
       await c.query('SELECT RELEASE_LOCK(?)', [trava]);

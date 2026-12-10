@@ -4,6 +4,7 @@
  * PKCS#12 custa caro e ele só muda quando é trocado na tela.
  */
 import { pool } from '../db.js';
+import { bancoAtual } from '../banco.js';
 import { ConfigNFe, lerConfig } from '../config.js';
 import { carregarPfx, CertificadoCarregado } from './certificado.js';
 import { ModeloDFe } from './servicos.js';
@@ -90,7 +91,7 @@ async function pafDo(emitente: Emitente) {
 }
 
 /** Cache pela data de atualização: um certificado novo gravado no BM-Master vale na próxima operação */
-const cacheCertificado = new Map<number, { atualizadoEm: string; cert: CertificadoCarregado }>();
+const cacheCertificado = new Map<string, { atualizadoEm: string; cert: CertificadoCarregado }>();
 
 export async function carregarCertificado(empresaId: number): Promise<CertificadoCarregado> {
   const [linhas] = await pool.query<any[]>(
@@ -102,11 +103,11 @@ export async function carregarCertificado(empresaId: number): Promise<Certificad
   }
 
   const { arquivo, senha, atualizado_em } = linhas[0];
-  const emCache = cacheCertificado.get(empresaId);
+  const emCache = cacheCertificado.get(`${bancoAtual()}:${empresaId}`);
   if (emCache && emCache.atualizadoEm === String(atualizado_em)) return emCache.cert;
 
   const cert = carregarPfx(Buffer.from(arquivo), senha);
-  cacheCertificado.set(empresaId, { atualizadoEm: String(atualizado_em), cert });
+  cacheCertificado.set(`${bancoAtual()}:${empresaId}`, { atualizadoEm: String(atualizado_em), cert });
   return cert;
 }
 

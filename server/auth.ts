@@ -12,6 +12,7 @@
  */
 import crypto from 'crypto';
 import { NextFunction, Request, Response } from 'express';
+import { bancoAtual, comBanco, lerRef, refBanco } from './banco.js';
 import { pool } from './db.js';
 
 export interface UsuarioSessao {
@@ -48,16 +49,16 @@ function assinarTexto(conteudo: string): string {
   return crypto.createHmac('sha256', segredo()).update(conteudo).digest('base64url');
 }
 
-/** O token leva o usuário, a empresa e a validade, assinados */
+/** O token leva o usuário (com o banco dele, se não for o padrão), a empresa e a validade, assinados */
 export function criarToken(usuarioId: number, empresaId: number, agoraMs = Date.now()): string {
   const corpo = Buffer.from(
-    JSON.stringify({ uid: usuarioId, emp: empresaId, exp: agoraMs + VALIDADE_MS }),
+    JSON.stringify({ uid: refBanco(usuarioId), emp: empresaId, exp: agoraMs + VALIDADE_MS }),
   ).toString('base64url');
   return `${corpo}.${assinarTexto(corpo)}`;
 }
 
 /** Devolve o conteúdo do token, ou null se for inválido, adulterado ou vencido */
-export function lerToken(token: string, agoraMs = Date.now()): { uid: number; emp: number } | null {
+export function lerToken(token: string, agoraMs = Date.now()): { uid: number; emp: number; banco?: string } | null {
   const [corpo, assinatura] = String(token || '').split('.');
   if (!corpo || !assinatura) return null;
 
@@ -70,7 +71,9 @@ export function lerToken(token: string, agoraMs = Date.now()): { uid: number; em
     const dados = JSON.parse(Buffer.from(corpo, 'base64url').toString('utf8'));
     // A empresa 0 (testes) é válida: só o id ausente ou fora do formato invalida
     if (!dados?.uid || !Number.isInteger(dados?.emp) || dados.emp < 0 || Number(dados.exp) < agoraMs) return null;
-    return { uid: Number(dados.uid), emp: Number(dados.emp) };
+    const { id, banco } = lerRef(dados.uid);
+    if (!Number.isInteger(id)) return null;
+    return { uid: id, emp: Number(dados.emp), ...(banco && { banco }) };
   } catch {
     return null;
   }
@@ -80,10 +83,11 @@ export function lerToken(token: string, agoraMs = Date.now()): { uid: number; em
 // Usuário da sessão
 // ---------------------------------------------------------------------------
 
-const cacheUsuarios = new Map<number, { usuario: UsuarioSessao | null; ate: number }>();
+const cacheUsuarios = new Map<string, { usuario: UsuarioSessao | null; ate: number }>();
 
 async function carregarUsuario(id: number): Promise<UsuarioSessao | null> {
-  const emCache = cacheUsuarios.get(id);
+  const chave = `${bancoAtual()}:${id}`; // o mesmo id existe em cada banco
+  const emCache = cacheUsuarios.get(chave);
   if (emCache && emCache.ate > Date.now()) return emCache.usuario;
 
   // Usuário do ERP (sys_usuarios); o emitente é a nfe_empresas da empresa dele (mesmo id: o CNPJ pode se repetir,
@@ -108,7 +112,7 @@ async function carregarUsuario(id: number): Promise<UsuarioSessao | null> {
       }
     : null;
 
-  cacheUsuarios.set(id, { usuario, ate: Date.now() + CACHE_MS });
+  cacheUsuarios.set(chave, { usuario, ate: Date.now() + CACHE_MS });
   return usuario;
 }
 
@@ -124,14 +128,14 @@ export async function exigirSessao(req: Request, res: Response, next: NextFuncti
       return res.status(401).json({ success: false, error: 'Sessão expirada ou inválida. Entre novamente.' });
     }
 
-    const usuario = await carregarUsuario(dados.uid);
+    const usuario = await comBanco(dados.banco, () => carregarUsuario(dados.uid));
     // O usuário mudou de empresa, foi desativado ou o emitente foi desativado
     if (!usuario || usuario.empresaId !== dados.emp) {
       return res.status(401).json({ success: false, error: 'Acesso não está mais ativo. Entre novamente.' });
     }
 
     req.usuario = usuario;
-    next();
+    comBanco(dados.banco, next);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }

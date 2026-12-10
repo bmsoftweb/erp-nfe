@@ -161,11 +161,12 @@ async function danfeRetrato(inf: any, chave: string, xml: string, opcoes: Opcoes
   quadro(esq, y, larg - 35 * MM, alturaCanhoto);
   pdf.fontSize(5.5).font('Helvetica').fillColor('#000')
     .text(
-      `RECEBEMOS DE ${inf.emit?.xNome || ''} OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO`,
-      esq + 2, y + 2, { width: larg - 39 * MM },
-    );
-  pdf.fontSize(5).text('DATA DE RECEBIMENTO', esq + 2, y + alturaCanhoto - 7 * MM);
-  pdf.text('IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR', esq + 30 * MM, y + alturaCanhoto - 7 * MM);
+      `RECEBEMOS DE ${inf.emit?.xNome || ''} OS PRODUTOS CONSTANTES DA NOTA FISCAL INDICADA AO LADO. `,
+      esq + 2, y + 2, { width: larg - 39 * MM, continued: true },
+    )
+    .font('Helvetica-Bold').text(`VALOR TOTAL: R$ ${moeda(inf.total?.ICMSTot?.vNF)}`);
+  pdf.fontSize(5).font('Helvetica').text('DATA DE RECEBIMENTO', esq + 2, y + alturaCanhoto - 6 * MM);
+  pdf.text('IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR', esq + 30 * MM, y + alturaCanhoto - 6 * MM);
   pdf.moveTo(esq + 2, y + alturaCanhoto - 2 * MM).lineTo(esq + larg - 37 * MM, y + alturaCanhoto - 2 * MM).stroke();
 
   quadro(esq + larg - 35 * MM, y, 35 * MM, alturaCanhoto);
