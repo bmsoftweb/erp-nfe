@@ -5,6 +5,7 @@
  */
 import { Request, Response, Router } from 'express';
 import { pool } from '../db.js';
+import { opcoesDoPerfil } from '../perfilOpcoes.js';
 import { CONFIG_PADRAO, ConfigNFe, gravarConfig, lerConfig, preservarSegredos, semSegredos } from '../config.js';
 import { carregarCertificado, montarContexto, carregarEmitente } from '../nfe/contexto.js';
 import { assinar, conferirAssinatura } from '../nfe/assinatura.js';
@@ -113,8 +114,10 @@ export function criarRotasNFe(): Router {
   // =========================================================================
   // Metadados das telas
   // =========================================================================
-  r.get('/meta', (_req, res) => {
+  r.get('/meta', rota(async (req, res) => {
     res.json({
+      // Opções do menu liberadas pelo perfil do operador (Master); null = todas
+      opcoes: await opcoesDoPerfil(req.usuario!.id),
       ufs: UFS,
       tiposEvento: TIPOS_EVENTO,
       configPadrao: CONFIG_PADRAO,
@@ -132,7 +135,7 @@ export function criarRotasNFe(): Router {
         { valor: '65', rotulo: '65 — NFC-e' },
       ],
     });
-  });
+  }));
 
   // =========================================================================
   // Configurações e emitente

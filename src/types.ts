@@ -122,6 +122,8 @@ export interface Meta {
   configPadrao: ConfigNFe;
   formasEmissao: { valor: number; rotulo: string }[];
   modelos: { valor: string; rotulo: string }[];
+  /** Opções do menu liberadas pelo perfil (chaves como '/painel'); null = todas */
+  opcoes: string[] | null;
 }
 
 /** Um problema apontado pelo XSD */
