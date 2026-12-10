@@ -5,6 +5,15 @@ const STORAGE_KEY = 'bmnfe_theme';
 export function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
 
+  // Aberto pelo Master (?tema=light|dark): abre no mesmo modo dele e tira o parâmetro do endereço
+  const url = new URL(window.location.href);
+  const doMaster = url.searchParams.get('tema');
+  if (doMaster === 'light' || doMaster === 'dark') {
+    url.searchParams.delete('tema');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    return doMaster;
+  }
+
   try {
     const savedTheme = localStorage.getItem(STORAGE_KEY);
     if (savedTheme === 'light' || savedTheme === 'dark') {
