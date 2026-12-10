@@ -55,6 +55,62 @@ export function createApp() {
   }
 
   // =========================================================================
+  // Entrada pelo BM-Master (sys_modulos.url = <este app>/api/entrar):
+  //   GET /api/entrar?user=base64(login:senha)&tema=<light|dark>&volta=<endereço do Master>&ir=/<tela>
+  // Confere o usuário como o login (sem CNPJ: vale a empresa principal dele), cria a sessão e vai para
+  // /#sso=<token>&tela=<tela> (a tela troca o token por uma sessão, como no link de outro módulo, e abre na tela
+  // pedida: card de tela do organograma do Master). Em erro, volta ao Master com ?erro= (só para o MASTER_URL do .env,
+  // separado por vírgula; sem ele, localhost).
+  // =========================================================================
+  class ErroEntrada extends Error {}
+  const voltaDoMaster = (v: unknown): URL | null => {
+    try {
+      const url = new URL(String(v || ''));
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      const permitidas = (process.env.MASTER_URL || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const ok = permitidas.length ? permitidas.some((p) => new URL(p).origin === url.origin) : ['localhost', '127.0.0.1'].includes(url.hostname);
+      return ok ? url : null;
+    } catch {
+      return null;
+    }
+  };
+  app.get('/api/entrar', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {
+    const volta = voltaDoMaster(req.query.volta);
+    try {
+      const credencial = Buffer.from(String(req.query.user || ''), 'base64').toString('utf8');
+      const i = credencial.indexOf(':');
+      if (i < 1) throw new ErroEntrada('Acesso inválido: abra o módulo pelo Master.');
+      const [[u]] = await pool.query<any[]>(
+        'SELECT id, empresa_id, senha_hash FROM sys_usuarios WHERE LOWER(TRIM(login)) = ? AND ativo = 1 LIMIT 1',
+        [credencial.slice(0, i).trim().toLowerCase()],
+      );
+      // Sem senha gravada não entra por aqui: o primeiro acesso (que define a senha) é pelo login do Master
+      if (!u || !String(u.senha_hash || '').trim() || !senhaConfere(credencial.slice(i + 1), u.senha_hash)) {
+        throw new ErroEntrada('Usuário ou senha inválidos.');
+      }
+      // O emitente é a nfe_empresas da empresa principal do usuário (mesmo id), como no login
+      const [[emp]] = await pool.query<any[]>(
+        'SELECT e.id FROM nfe_empresas e JOIN sys_empresas se ON se.id = e.id WHERE e.id = ? AND e.ativo = 1 AND se.ativo = 1 LIMIT 1',
+        [u.empresa_id],
+      );
+      if (!emp) throw new ErroEntrada('A empresa principal do usuário não está cadastrada (ou está inativa) como emitente.');
+      const empresaId = Number(emp.id);
+      const tema = req.query.tema === 'light' || req.query.tema === 'dark' ? `?tema=${req.query.tema}` : '';
+      const tela = /^\/([a-z0-9-]{1,40})$/.exec(String(req.query.ir ?? ''))?.[1];
+      const hash = new URLSearchParams({ sso: criarToken(Number(u.id), empresaId), ...(tela && { tela }) });
+      res.redirect(302, `/${tema}#${hash}`);
+    } catch (err: any) {
+      const mensagem = err instanceof ErroEntrada ? err.message : 'NF-e: erro ao entrar. Tente novamente.';
+      if (!(err instanceof ErroEntrada)) console.error('Entrada pelo Master:', err);
+      if (volta) {
+        volta.searchParams.set('erro', err instanceof ErroEntrada ? `NF-e: ${mensagem}` : mensagem);
+        return res.redirect(302, volta.toString());
+      }
+      res.status(err instanceof ErroEntrada ? 401 : 500).type('text/plain; charset=utf-8').send(mensagem);
+    }
+  });
+
+  // =========================================================================
   // Autenticação: CNPJ do emitente + usuário + senha
   // =========================================================================
   app.post('/api/login', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {

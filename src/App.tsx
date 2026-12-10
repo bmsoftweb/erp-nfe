@@ -33,11 +33,13 @@ const SUBTITULOS: Record<string, string> = {
 
 /**
  * Link vindo de outro app (erp-vendas: menu "NFe" e botão "NFe" da venda): #sso=<token de 5 min>&chave=<chave da nota, opcional>.
+ * Do BM-Master (/api/entrar): #sso=<token>&tela=<aba do menu, opcional: card de tela do organograma>.
  * O token vira uma sessão normal, a tela abre em Envios e o hash sai da barra de endereço na hora.
  */
 function lerLink() {
   const h = new URLSearchParams(window.location.hash.slice(1));
-  const link = { sso: h.get('sso'), chave: h.get('chave') || undefined };
+  const tela = h.get('tela');
+  const link = { sso: h.get('sso'), chave: h.get('chave') || undefined, tela: tela && tela in SUBTITULOS ? tela : undefined };
   if (link.sso || link.chave) window.history.replaceState(null, '', window.location.pathname + window.location.search);
   return link;
 }
@@ -70,7 +72,7 @@ export default function App() {
   // Estado geral
   // ---------------------------------------------------------------
   // Aberto por outro app (link com sso e/ou chave): começa direto em Envios
-  const [abaAtiva, setAbaAtiva] = useState(link.sso || link.chave ? 'documentos' : 'painel');
+  const [abaAtiva, setAbaAtiva] = useState(link.tela ?? (link.sso || link.chave ? 'documentos' : 'painel'));
   const [menuMobile, setMenuMobile] = useState(false);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [painel, setPainel] = useState<Painel | null>(null);
