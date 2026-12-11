@@ -34,6 +34,7 @@ declare global {
 }
 
 const VALIDADE_MS = 1000 * 60 * 60 * 12; // 12 horas
+const VALIDADE_MANTER_MS = 1000 * 60 * 60 * 24 * 30; // "Manter Conectado" no login: 30 dias
 const CACHE_MS = 30_000;
 
 function segredo(): string {
@@ -49,10 +50,37 @@ function assinarTexto(conteudo: string): string {
   return crypto.createHmac('sha256', segredo()).update(conteudo).digest('base64url');
 }
 
+/**
+ * Senha lembrada no login (o navegador embutido não tem cofre de senhas): a senha cifrada aqui (AES-256-GCM, chave
+ * derivada do SESSION_SECRET), presa ao login (cnpj:usuário). O navegador guarda só isto, que não se lê.
+ */
+const chaveCifra = () => crypto.createHash('sha256').update(`bmnfe-lembrete:${segredo()}`).digest();
+
+export function cifrarLembrete(login: string, senha: string): string {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', chaveCifra(), iv);
+  const dados = Buffer.concat([c.update(`lembrete:${login}:${senha}`, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), dados]).toString('base64url');
+}
+
+/** A senha do lembrete, se ele for deste login; senão null */
+export function abrirLembrete(login: string, lembrete: string): string | null {
+  try {
+    const b = Buffer.from(lembrete, 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', chaveCifra(), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    const t = Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+    const prefixo = `lembrete:${login}:`;
+    return t.startsWith(prefixo) ? t.slice(prefixo.length) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** O token leva o usuário (com o banco dele, se não for o padrão), a empresa e a validade, assinados */
-export function criarToken(usuarioId: number, empresaId: number, agoraMs = Date.now()): string {
+export function criarToken(usuarioId: number, empresaId: number, agoraMs = Date.now(), manter = false): string {
   const corpo = Buffer.from(
-    JSON.stringify({ uid: refBanco(usuarioId), emp: empresaId, exp: agoraMs + VALIDADE_MS }),
+    JSON.stringify({ uid: refBanco(usuarioId), emp: empresaId, exp: agoraMs + (manter ? VALIDADE_MANTER_MS : VALIDADE_MS) }),
   ).toString('base64url');
   return `${corpo}.${assinarTexto(corpo)}`;
 }

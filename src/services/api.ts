@@ -61,8 +61,8 @@ const post = <T>(rota: string, corpo?: any) =>
 // Sessão e painel
 // ---------------------------------------------------------------------------
 
-export const entrar = (cnpj: string, usuario: string, senha: string) =>
-  post<{ success: boolean; token: string; usuario: Usuario; empresa: Emitente }>('/login', { cnpj, usuario, senha });
+export const entrar = (cnpj: string, usuario: string, senha: string, manter: boolean, lembrete?: string) =>
+  post<{ success: boolean; token: string; lembrete: string; usuario: Usuario; empresa: Emitente }>('/login', { cnpj, usuario, senha, manter, lembrete });
 
 /** Troca o token atual (ex.: o de 5 min do link do erp-vendas) por uma sessão normal */
 export const renovarSessao = () =>

@@ -7,7 +7,7 @@ import { criarRotasNFe } from './rotas/nfe.js';
 import { criarRotasEmitir, transmitirContingenciaDeTodas } from './rotas/emitir.js';
 import { carregarCertificado, carregarEmitente, pafUfDo } from './nfe/contexto.js';
 import { lerConfig } from './config.js';
-import { criarToken, exigirSessao } from './auth.js';
+import { abrirLembrete, cifrarLembrete, criarToken, exigirSessao } from './auth.js';
 import { bancoDeQuemEntra } from './banco.js';
 
 
@@ -115,7 +115,7 @@ export function createApp() {
   // =========================================================================
   app.post('/api/login', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {
     try {
-      const { cnpj, usuario, senha } = req.body || {};
+      const { cnpj, usuario, senha, lembrete, manter } = req.body || {};
       const login = String(usuario || '').trim().toLowerCase();
       const cnpjLimpo = String(cnpj || '').replace(/\D/g, '');
 
@@ -150,7 +150,12 @@ export function createApp() {
       if (!empresa.ativo) {
         return res.status(401).json({ success: false, error: 'Este emitente está inativo.' });
       }
-      const informada = String(senha || '');
+      // lembrete: a senha lembrada no navegador (cifrada por aqui), no lugar da digitada
+      const aberta = lembrete ? abrirLembrete(`${cnpjLimpo}:${login}`, String(lembrete)) : null;
+      if (lembrete && aberta === null) {
+        return res.status(401).json({ success: false, error: 'A senha lembrada não vale mais: digite a senha.' });
+      }
+      const informada = lembrete ? String(aberta) : String(senha || '');
       const semSenhaCadastrada = !String(encontrado.senha_hash || '').trim();
 
       if (semSenhaCadastrada) {
@@ -177,8 +182,8 @@ export function createApp() {
       delete encontrado.senha_hash;
       encontrado.empresa_id = empresa.id;
       // O token é a credencial das próximas chamadas: é dele que sai a empresa
-      const token = criarToken(Number(encontrado.id), Number(empresa.id));
-      res.json({ success: true, token, usuario: encontrado, empresa });
+      const token = criarToken(Number(encontrado.id), Number(empresa.id), Date.now(), manter === true);
+      res.json({ success: true, token, lembrete: cifrarLembrete(`${cnpjLimpo}:${login}`, informada), usuario: encontrado, empresa });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
