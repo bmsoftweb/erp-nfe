@@ -48,6 +48,9 @@ assert.equal(await entrar({ body: { login: 'outro' } }), BANCO_PADRAO);
 assert.equal(await entrar({ query: { user: Buffer.from('demo:a:b').toString('base64') } }), 'bmerp_999999');
 assert.equal(await entrar({ query: { sso: `${Buffer.from(JSON.stringify({ uid: ref })).toString('base64url')}.x` } }), 'bmerp_999999');
 assert.equal(await entrar({ query: { sso: 'lixo' } }), BANCO_PADRAO);
+// Sessão antiga de um banco apagado (o bancoDaSessao já abriu a requisição nele): o login é procurado no padrão
+const soPadrao = poolPorBanco((b) => ({ query: async () => { if (b !== BANCO_PADRAO) throw new Error(`Unknown database '${b}'`); return [[]]; } }) as any);
+assert.equal(await comBanco('bmerp_000000', () => new Promise((ok) => void bancoDeQuemEntra(soPadrao)({ query: {}, body: { login: 'a' } } as any, {} as any, () => ok(bancoAtual())))), BANCO_PADRAO);
 // Teste que simula o banco (pool.query = ...) não pode cair no banco de verdade
 const simulado: any = poolPorBanco(() => assert.fail('abriu conexão') as never);
 simulado.query = async () => 'simulado';

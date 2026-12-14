@@ -3,14 +3,14 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Pool } from 'mysql2/promise';
 
 /**
- * Banco do ERP de cada usuário (bmerp_000000, bmerp_999999…), escolhido pelo login sem ele informar nada.
+ * Banco do ERP de cada usuário (bmerp_000001, bmerp_999999…), escolhido pelo login sem ele informar nada.
  * `bmsoft.login_banco` guarda só as exceções: login fora dela abre o banco padrão (MYSQL_DATABASE). O banco vai dentro
  * da sessão assinada e vale para a requisição inteira (AsyncLocalStorage): as consultas continuam usando o mesmo pool.
  * Fora de uma requisição com sessão (cron, webhook), vale o padrão.
  * Este arquivo se repete igual em todos os apps do ERP (lista no CLAUDE.md do erp-master): mudou aqui, copie para os outros.
  * Teste: npx tsx server/banco.test.ts
  */
-export const BANCO_PADRAO = process.env.MYSQL_DATABASE || 'bmerp_000000';
+export const BANCO_PADRAO = process.env.MYSQL_DATABASE || 'bmerp_000001';
 
 const contexto = new AsyncLocalStorage<string>();
 
@@ -96,7 +96,8 @@ export const bancoDeQuemEntra = (pool: Pool) => async (req: Request, res: Respon
       } catch {
         // token estragado: a rota recusa
       }
-    } else banco = await bancoDoLogin(pool, loginDe(req));
+      // No padrão: a sessão antiga do navegador (de outro banco, até de um que não existe mais) não vale para quem entra
+    } else banco = await comBanco(BANCO_PADRAO, () => bancoDoLogin(pool, loginDe(req)));
   } catch (err) {
     console.error('Banco do login:', err);
     return void res.status(503).json({ success: false, error: 'Banco de dados indisponível. Tente novamente.' });
